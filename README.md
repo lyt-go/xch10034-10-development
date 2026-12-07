@@ -69,6 +69,51 @@ npm run dev
 | 风险评估 | `risk_assessment` | 评估报告 | 评估对象、评估病种、风险因素 |
 | 年度总结 | `annual_summary` | 总结报告 | 总结年份、免疫密度、疫情次数 |
 
+## 补偿代办授权核验（专项流程）
+
+补偿席新增代办手续核验链路：**场户登记签发/收回代办凭据 → 办理补偿按授权范围签出经办授权回执 → 补偿档案凭回执受理续办**。
+
+### 新增业务对象（同样走统一资源路由 `/api/{module}`）
+
+| 模块 key | 对象 | 说明 |
+| --- | --- | --- |
+| `proxy_credential` | 场户代办凭据 | 县级人员从场户登记签发/撤回；绑定`场户编号`+`经办事项` |
+| `compensation_auth_receipt` | 补偿经办授权回执 | 补偿经办按凭据范围签出；快照原代办人与办理范围 |
+| `compensation_application` | 补偿代办申请 | 代办人提交资料、送审；在途申请可回查、继续、送回受理席 |
+| `compensation_acceptance` | 补偿受理记录 | 同一`(场户编号, 补偿事项)`仅一条有效受理，保留原始代办人 |
+
+`farm_register` 行动作新增 `签发代办凭据`、`收回代办凭据`、`负责人交接`（动作参数走
+`ActionPayload.values`）；`compensation_fund` 登记时在 `values` 中带 `授权回执编号`
+即自动完成核验、唯一受理切换与受理续办，并提供 `核验代办授权`、`受理续办`、`签出授权回执` 动作。
+
+### 语义化接口（同时提供下划线/连字符等多组别名）
+
+- 凭据：`GET/POST /api/proxy-credentials`、`POST /api/proxy-credentials/{ref}/revoke`、
+  `POST/GET /api/proxy-credentials/verify`
+- 回执：`GET/POST /api/compensation-auth-receipts`、`GET /api/compensation-auth-receipts/{ref}`
+- 申请：`GET/POST /api/compensation-applications`、`GET /api/compensation-applications/{ref}`、
+  `POST .../{ref}/submit-review`（送审）、`.../{ref}/continue`（继续办理）、`.../{ref}/route`（送回受理席）
+- 受理：`GET /api/compensation-acceptances`、`POST /api/compensation-acceptances/{ref}/continue`
+- 编排：`POST /api/compensation-workflow/switch`（切换到授权关联的受理记录并唯一化）、
+  `POST /api/compensation-workflow/register-compensation`（凭回执登记补偿档案）、
+  `POST /api/proxy-workflow/same-name-check`、`GET /api/farms/by-name/{name}`、
+  `POST /api/proxy-workflow/seed-scenario`（载入同名两场演练数据）
+- 送审暂扣闸门（复现“已点送审还没有回执”的并发时序）：
+  `POST /api/proxy-workflow/hold` 布防、`POST /api/proxy-workflow/release` 放行、`GET /api/proxy-workflow/holds`
+
+### 核心规则
+
+1. 凭据与回执一律按**场户编号精确匹配 + 经办事项范围匹配**；场户同名但编号不同即为不同主体，
+   跨编号/跨事项使用返回 `ok:false`（`FARM_SCOPE_MISMATCH` / `MATTER_SCOPE_MISMATCH`），不产生立案。
+2. 负责人交接后新旧两笔代办申请可先后提交；同一补偿事项只允许一条 `有效受理=True` 的受理记录，
+   其余在途申请置为`已并案`并回链唯一受理，记录与原代办人完整保留、可从原申请页回查继续或送回
+   正确的`县级补偿受理席`。
+3. 回执对`代办人/办理范围`做不可变快照；凭据撤回或换发不影响已签回执与既有受理的查询。
+4. 所有业务拒绝沿用统一约定：HTTP 200 + `{ok:false, message, code}`；成功返回 `{ok:true, message, entry}`。
+
+前端新增 `/proxy-workflow` 代办授权核验控制台，并在导航与工作台中暴露四个新模块；
+工作台动作支持 `actionForms` 参数表单（见 `frontend/src/data/modules.ts`）。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

@@ -29,3 +29,5 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 部分动作需要附带业务参数（如签发凭据时的代办人/经办事项、受理时的回执编号）。
+    values: dict[str, Any] = Field(default_factory=dict)

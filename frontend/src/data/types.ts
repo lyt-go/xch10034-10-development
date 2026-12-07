@@ -8,6 +8,15 @@ export type EntryRow = {
   [field: string]: string | number | boolean
 }
 
+export type ActionField = {
+  field: string
+  label?: string
+  required?: boolean
+  placeholder?: string
+  type?: 'text' | 'textarea' | 'select'
+  options?: string[]
+}
+
 export type ModuleMeta = {
   key: string
   name: string
@@ -19,6 +28,8 @@ export type ModuleMeta = {
   actionTargets: Record<string, string>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
   metrics: string[]
+  /** 需要填写参数的动作：点击后弹出表单，提交时以 values 随动作请求发出。 */
+  actionForms?: Record<string, ActionField[]>
 }
 
 export type PageResult = {

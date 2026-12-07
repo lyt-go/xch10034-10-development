@@ -36,12 +36,14 @@ export async function createEntry(
 
 export async function runAction(
   key: string,
-  id: number,
+  id: number | string,
   action: string,
+  values: Record<string, string> = {},
+  remark?: string,
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, values, remark }),
   })
   return await response.json()
 }

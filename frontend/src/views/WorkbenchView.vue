@@ -56,7 +56,7 @@
               class="link"
               type="button"
               :data-testid="`action-${row.id}-${action}`"
-              @click="runAction(action, row)"
+              @click="onAction(action, row)"
             >
               {{ action }}
             </button>
@@ -86,6 +86,45 @@
       </form>
     </div>
 
+    <div v-if="actionForm" class="modal-backdrop" data-testid="action-form-modal">
+      <form class="modal" @submit.prevent="submitActionForm">
+        <h3>{{ actionForm.action }} · {{ meta.entity }} #{{ actionForm.row.id }}</h3>
+        <p class="page-desc">{{ actionForm.row[meta.fields[0]] ?? '' }}</p>
+        <label v-for="f in actionForm.fields" :key="f.field" class="create-field">
+          <span>{{ f.label || f.field }}<em v-if="f.required" class="req-mark">*</em></span>
+          <textarea
+            v-if="f.type === 'textarea'"
+            v-model="actionForm.values[f.field]"
+            :data-testid="`action-form-${f.field}`"
+            :placeholder="f.placeholder"
+            rows="3"
+          />
+          <select
+            v-else-if="f.type === 'select'"
+            v-model="actionForm.values[f.field]"
+            :data-testid="`action-form-${f.field}`"
+          >
+            <option value="">请选择</option>
+            <option v-for="opt in f.options || []" :key="opt" :value="opt">{{ opt }}</option>
+          </select>
+          <input
+            v-else
+            v-model="actionForm.values[f.field]"
+            :data-testid="`action-form-${f.field}`"
+            :placeholder="f.placeholder"
+            :required="f.required"
+          />
+        </label>
+        <p v-if="actionError" class="error-text" data-testid="action-form-error">{{ actionError }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="actionForm = null">取消</button>
+          <button class="btn primary" data-testid="submit-action-form" type="submit" :disabled="actionBusy">
+            {{ actionBusy ? '提交中…' : '确认执行' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -103,7 +142,7 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { ActionField, EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -115,6 +154,14 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const actionForm = ref<{
+  action: string
+  row: EntryRow
+  fields: ActionField[]
+  values: Record<string, string>
+} | null>(null)
+const actionBusy = ref(false)
+const actionError = ref('')
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -165,14 +212,45 @@ async function submitCreate() {
   }
 }
 
-async function runAction(action: string, row: EntryRow) {
+async function runAction(action: string, row: EntryRow, values: Record<string, string> = {}) {
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, Number(row.id), action, values)
     if (!result.ok) throw new Error(result.message)
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+  }
+}
+
+function onAction(action: string, row: EntryRow) {
+  errorMessage.value = ''
+  const fields = meta.actionForms?.[action]
+  if (fields && fields.length) {
+    actionError.value = ''
+    actionForm.value = {
+      action,
+      row,
+      fields,
+      values: Object.fromEntries(fields.map((field) => [field.field, ''])),
+    }
+    return
+  }
+  void runAction(action, row)
+}
+
+async function submitActionForm() {
+  if (!actionForm.value) return
+  actionBusy.value = true
+  actionError.value = ''
+  try {
+    const { action, row, values } = actionForm.value
+    await runAction(action, row, values)
+    actionForm.value = null
+  } catch (error) {
+    actionError.value = error instanceof Error ? error.message : '操作失败'
+  } finally {
+    actionBusy.value = false
   }
 }
 
@@ -192,3 +270,9 @@ async function reload() {
 
 onMounted(reload)
 </script>
+
+<style scoped>
+.req-mark { color: #dc2626; margin-left: 2px; font-style: normal; }
+.create-field textarea,
+.create-field select { width: 100%; box-sizing: border-box; }
+</style>
